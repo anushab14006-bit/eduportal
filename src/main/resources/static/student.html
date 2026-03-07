@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduPortal – Student Dashboard</title>
+  <meta name="description" content="Student dashboard to view assignments, submit work, and track grades." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="page-wrapper">
+
+  <!-- ── Navbar ── -->
+  <nav class="navbar">
+    <a class="navbar-brand" href="#">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="url(#g2)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <defs>
+          <linearGradient id="g2" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#6c63ff"/>
+            <stop offset="100%" stop-color="#00c6ff"/>
+          </linearGradient>
+        </defs>
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+      </svg>
+      EduPortal
+    </a>
+    <div class="navbar-right">
+      <div class="user-badge">
+        <span class="dot" style="background:var(--accent-2);box-shadow:0 0 6px var(--accent-2)"></span>
+        <span id="userEmail">Student</span>
+        <span class="badge badge-student">Student</span>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="logout()">Sign Out</button>
+    </div>
+  </nav>
+
+  <!-- ── Main ── -->
+  <main class="main-content">
+
+    <!-- Stats -->
+    <div class="stats-row">
+      <div class="stat-card">
+        <div class="stat-icon violet">📋</div>
+        <div class="stat-info">
+          <h3 id="statTotal">0</h3>
+          <p>Total Assignments</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon cyan">📤</div>
+        <div class="stat-info">
+          <h3 id="statSubmitted">0</h3>
+          <p>My Submissions</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green">🏆</div>
+        <div class="stat-info">
+          <h3 id="statAvg">—</h3>
+          <p>Average Marks</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon amber">📬</div>
+        <div class="stat-info">
+          <h3 id="statPending">0</h3>
+          <p>Awaiting Grade</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Available Assignments ── -->
+    <section>
+      <div class="section-header">
+        <h2 class="section-title">Available <span>Assignments</span></h2>
+        <button class="btn btn-ghost btn-sm" onclick="loadAll()">🔄 Refresh</button>
+      </div>
+      <div id="assignmentGrid" class="assignment-grid">
+        <div class="empty-state">
+          <div class="spinner icon" style="margin:auto"></div>
+          <p>Loading assignments...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── My Submissions ── -->
+    <section style="margin-top: 48px;">
+      <div class="section-header">
+        <h2 class="section-title">My <span>Submissions</span></h2>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden">
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Assignment</th>
+                <th>Submitted</th>
+                <th>Status</th>
+                <th>Marks</th>
+                <th>Feedback</th>
+              </tr>
+            </thead>
+            <tbody id="mySubmissionsBody">
+              <tr><td colspan="5" style="text-align:center;padding:30px"><span class="spinner"></span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ── Toast ── -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- ── Text Submit Modal ── -->
+  <div class="modal-backdrop" id="textSubmitModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title" id="textModalTitle">Submit Assignment</h2>
+        <button class="modal-close" onclick="closeModal('textSubmitModal')">✕</button>
+      </div>
+      <form id="textSubmitForm" onsubmit="handleTextSubmit(event)">
+        <input type="hidden" id="textAssignmentId" />
+        <div id="textAssignmentInfo" style="background:rgba(255,255,255,0.04);border:1px solid var(--glass-border);border-radius:8px;padding:14px;margin-bottom:20px;font-size:0.85rem;color:var(--text-secondary);line-height:1.5;"></div>
+        <div class="form-group">
+          <label for="textContent">Your Answer</label>
+          <textarea id="textContent" class="form-control" placeholder="Write your answer here..." style="min-height:130px" required></textarea>
+        </div>
+        <div class="divider">or upload a PDF</div>
+        <div class="form-group">
+          <label for="pdfFile">Upload PDF (optional, replaces text)</label>
+          <input id="pdfFile" type="file" accept="application/pdf" class="form-control" />
+        </div>
+        <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('textSubmitModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="submitBtn">
+            <span id="submit-spinner" class="spinner" style="display:none"></span>
+            Submit
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const API = '';
+let token = '';
+let assignments = [];
+let mySubmissions = [];
+
+// ── Auth guard ──
+(function init() {
+  token = localStorage.getItem('edutoken');
+  const role = localStorage.getItem('edurole');
+  if (!token) {
+    window.location.href = '/login.html';
+    return;
+  }
+  document.getElementById('userEmail').textContent = localStorage.getItem('eduemail') || 'Student';
+  loadAll();
+})();
+
+function authHeaders(contentType = 'application/json') {
+  const h = { 'Authorization': 'Bearer ' + token };
+  if (contentType) h['Content-Type'] = contentType;
+  return h;
+}
+
+async function loadAll() {
+  await Promise.all([loadAssignments(), loadMySubmissions()]);
+}
+
+// ── Assignments ──
+async function loadAssignments() {
+  const grid = document.getElementById('assignmentGrid');
+  grid.innerHTML = `<div class="empty-state"><div class="spinner icon" style="margin:auto"></div></div>`;
+  try {
+    const res = await fetch(API + '/assignments', { headers: authHeaders() });
+    if (res.status === 401 || res.status === 403) return logout();
+    if (!res.ok) throw new Error('Failed to load assignments');
+    assignments = await res.json();
+    document.getElementById('statTotal').textContent = assignments.length;
+    renderAssignments();
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>${err.message}</p></div>`;
+    showToast(err.message, 'error');
+  }
+}
+
+function renderAssignments() {
+  const grid = document.getElementById('assignmentGrid');
+  if (!assignments.length) {
+    grid.innerHTML = `<div class="empty-state"><div class="icon">📋</div><h3>No Assignments</h3><p>No assignments have been posted yet.</p></div>`;
+    return;
+  }
+  // Build a set of submitted assignment IDs for quick lookup
+  const submittedIds = new Set(mySubmissions.map(s => s.assignmentTitle));
+  grid.innerHTML = assignments.map(a => {
+    const isSubmitted = mySubmissions.some(s => s.assignmentTitle === a.title);
+    return `
+    <div class="assignment-card">
+      <h3>${escHtml(a.title)}</h3>
+      <p>${escHtml(a.description)}</p>
+      <div class="deadline">📅 Due: ${formatDate(a.deadline)}</div>
+      <div class="card-actions">
+        ${isSubmitted
+          ? `<span class="badge badge-graded">✅ Submitted</span>`
+          : `<button class="btn btn-primary btn-sm" onclick="openSubmitModal(${a.id}, '${escAttr(a.title)}', '${escAttr(a.description)}')">📤 Submit</button>`
+        }
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── My Submissions ──
+async function loadMySubmissions() {
+  const tbody = document.getElementById('mySubmissionsBody');
+  tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:30px"><span class="spinner"></span></td></tr>`;
+  try {
+    const res = await fetch(API + '/submissions/student', { headers: authHeaders() });
+    if (res.status === 401 || res.status === 403) return logout();
+    if (!res.ok) throw new Error('Failed to load your submissions');
+    mySubmissions = await res.json();
+    renderMySubmissions();
+    updateStats();
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;color:var(--danger);padding:30px">${err.message}</td></tr>`;
+  }
+}
+
+function renderMySubmissions() {
+  const tbody = document.getElementById('mySubmissionsBody');
+  if (!mySubmissions.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center;padding:40px;color:var(--text-muted)">You haven't submitted anything yet.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = mySubmissions.map(s => {
+    const graded = s.marks !== null && s.marks !== undefined;
+    const marksCell = graded
+      ? `<span class="marks-chip">🏆 ${s.marks}/100</span>`
+      : `<span class="badge badge-pending">—</span>`;
+    const feedCell = graded
+      ? `<span style="font-size:0.8rem;color:var(--text-secondary)">${escHtml(s.feedback || '—')}</span>`
+      : `<span style="color:var(--text-muted);font-size:0.8rem">Awaiting grade</span>`;
+    return `
+      <tr>
+        <td>${escHtml(s.assignmentTitle)}</td>
+        <td style="font-size:0.8rem">${s.submittedAt ? new Date(s.submittedAt).toLocaleString() : '—'}</td>
+        <td><span class="badge ${graded ? 'badge-graded' : 'badge-pending'}">${graded ? '✅ Graded' : '⏳ Pending'}</span></td>
+        <td>${marksCell}</td>
+        <td>${feedCell}</td>
+      </tr>`;
+  }).join('');
+}
+
+function updateStats() {
+  const graded  = mySubmissions.filter(s => s.marks !== null && s.marks !== undefined);
+  const pending = mySubmissions.length - graded.length;
+  document.getElementById('statSubmitted').textContent = mySubmissions.length;
+  document.getElementById('statPending').textContent   = pending;
+  if (graded.length) {
+    const avg = Math.round(graded.reduce((sum, s) => sum + s.marks, 0) / graded.length);
+    document.getElementById('statAvg').textContent = avg + '%';
+  } else {
+    document.getElementById('statAvg').textContent = '—';
+  }
+}
+
+// ── Submit Modal ──
+function openSubmitModal(id, title, description) {
+  document.getElementById('textAssignmentId').value = id;
+  document.getElementById('textModalTitle').textContent = 'Submit: ' + title;
+  document.getElementById('textAssignmentInfo').innerHTML =
+    `<strong style="color:var(--text-primary)">${escHtml(title)}</strong><br>${escHtml(description)}`;
+  document.getElementById('textContent').value = '';
+  document.getElementById('pdfFile').value = '';
+  openModal('textSubmitModal');
+}
+
+async function handleTextSubmit(e) {
+  e.preventDefault();
+  const assignmentId = document.getElementById('textAssignmentId').value;
+  const content      = document.getElementById('textContent').value.trim();
+  const pdfFile      = document.getElementById('pdfFile').files[0];
+  const btn  = document.getElementById('submitBtn');
+  const spin = document.getElementById('submit-spinner');
+  btn.disabled = true; spin.style.display = 'inline-block';
+
+  try {
+    let res;
+    if (pdfFile) {
+      // PDF upload path
+      if (pdfFile.type !== 'application/pdf') throw new Error('Only PDF files are accepted');
+      const form = new FormData();
+      form.append('assignmentId', assignmentId);
+      form.append('file', pdfFile);
+      res = await fetch(API + '/submissions/submit', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token },
+        body: form
+      });
+    } else {
+      // Text submission path
+      if (!content) throw new Error('Please write your answer or attach a PDF');
+      res = await fetch(API + `/submissions/${assignmentId}`, {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'text/plain' },
+        body: content
+      });
+    }
+
+    const text = await res.text();
+    if (!res.ok) throw new Error(text || 'Submission failed');
+    showToast('Submission successful! 🎉', 'success');
+    closeModal('textSubmitModal');
+    loadAll();
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false; spin.style.display = 'none';
+  }
+}
+
+// ── Utils ──
+function openModal(id)  { document.getElementById(id).classList.add('open');    }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+document.querySelectorAll('.modal-backdrop').forEach(m =>
+  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); })
+);
+
+function logout() {
+  localStorage.clear();
+  window.location.href = '/login.html';
+}
+
+function showToast(msg, type = 'info') {
+  const c = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = `toast toast-${type}`;
+  t.textContent = msg;
+  c.appendChild(t);
+  setTimeout(() => t.remove(), 4500);
+}
+
+function formatDate(d) {
+  if (!d) return '—';
+  return new Date(d).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' });
+}
+
+function escHtml(str) {
+  return String(str || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function escAttr(str) {
+  return String(str || '').replace(/'/g, "\\'").replace(/\n/g, ' ');
+}
+</script>
+</body>
+</html>

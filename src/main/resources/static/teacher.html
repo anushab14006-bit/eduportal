@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduPortal – Teacher Dashboard</title>
+  <meta name="description" content="Teacher dashboard to manage assignments, view student submissions and grade work." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="page-wrapper">
+
+  <!-- ── Navbar ── -->
+  <nav class="navbar">
+    <a class="navbar-brand" href="#">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="url(#g1)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <defs>
+          <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#6c63ff"/>
+            <stop offset="100%" stop-color="#00c6ff"/>
+          </linearGradient>
+        </defs>
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+      </svg>
+      EduPortal
+    </a>
+    <div class="navbar-right">
+      <div class="user-badge">
+        <span class="dot"></span>
+        <span id="userEmail">Teacher</span>
+        <span class="badge badge-teacher">Teacher</span>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="logout()">Sign Out</button>
+    </div>
+  </nav>
+
+  <!-- ── Main ── -->
+  <main class="main-content">
+
+    <!-- Stats -->
+    <div class="stats-row" id="statsRow">
+      <div class="stat-card">
+        <div class="stat-icon violet">📋</div>
+        <div class="stat-info">
+          <h3 id="statAssignments">0</h3>
+          <p>Assignments</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon cyan">📬</div>
+        <div class="stat-info">
+          <h3 id="statSubmissions">0</h3>
+          <p>Total Submissions</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon green">✅</div>
+        <div class="stat-info">
+          <h3 id="statGraded">0</h3>
+          <p>Graded</p>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon amber">⏳</div>
+        <div class="stat-info">
+          <h3 id="statPending">0</h3>
+          <p>Pending Review</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Assignments Section ── -->
+    <section>
+      <div class="section-header">
+        <h2 class="section-title">Your <span>Assignments</span></h2>
+        <button class="btn btn-primary" onclick="openCreateModal()">
+          ＋ New Assignment
+        </button>
+      </div>
+      <div id="assignmentGrid" class="assignment-grid">
+        <div class="empty-state">
+          <div class="icon spinner"></div>
+          <p>Loading assignments...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Submissions Section ── -->
+    <section style="margin-top: 48px;">
+      <div class="section-header">
+        <h2 class="section-title">Student <span>Submissions</span></h2>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <select id="filterAssignment" class="form-control" style="width:auto;min-width:200px" onchange="loadSubmissions()">
+            <option value="">— Filter by Assignment —</option>
+          </select>
+        </div>
+      </div>
+      <div class="card" style="padding:0;overflow:hidden">
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Student</th>
+                <th>Assignment</th>
+                <th>Submitted</th>
+                <th>Status</th>
+                <th>Marks / Feedback</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="submissionsBody">
+              <tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-muted)">Select an assignment to view its submissions</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ── Toast ── -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- ── Create / Edit Assignment Modal ── -->
+  <div class="modal-backdrop" id="assignmentModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modalTitle">New Assignment</h2>
+        <button class="modal-close" onclick="closeModal('assignmentModal')">✕</button>
+      </div>
+      <form id="assignmentForm" onsubmit="handleSaveAssignment(event)">
+        <input type="hidden" id="editId" />
+        <div class="form-group">
+          <label for="aTitle">Title</label>
+          <input id="aTitle" type="text" class="form-control" placeholder="e.g. Chapter 4 – Algebra" required />
+        </div>
+        <div class="form-group">
+          <label for="aDesc">Description</label>
+          <textarea id="aDesc" class="form-control" placeholder="Describe the assignment task..." required></textarea>
+        </div>
+        <div class="form-group">
+          <label for="aDeadline">Deadline</label>
+          <input id="aDeadline" type="date" class="form-control" required />
+        </div>
+        <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('assignmentModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="saveBtn">
+            <span id="save-spinner" class="spinner" style="display:none"></span>
+            Save Assignment
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ── Grade Modal ── -->
+  <div class="modal-backdrop" id="gradeModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title">Grade Submission</h2>
+        <button class="modal-close" onclick="closeModal('gradeModal')">✕</button>
+      </div>
+      <form id="gradeForm" onsubmit="handleGrade(event)">
+        <input type="hidden" id="gradeSubId" />
+        <div class="form-group">
+          <label>Student Content</label>
+          <div id="gradeContent" style="background:rgba(255,255,255,0.04);border:1px solid var(--glass-border);border-radius:8px;padding:14px;font-size:0.875rem;color:var(--text-secondary);min-height:60px;max-height:120px;overflow-y:auto;white-space:pre-wrap;"></div>
+        </div>
+        <div class="form-group">
+          <label for="gMarks">Marks (out of 100)</label>
+          <input id="gMarks" type="number" class="form-control" min="0" max="100" placeholder="e.g. 85" required />
+        </div>
+        <div class="form-group">
+          <label for="gFeedback">Feedback</label>
+          <textarea id="gFeedback" class="form-control" placeholder="Write constructive feedback..." required></textarea>
+        </div>
+        <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:8px;">
+          <button type="button" class="btn btn-ghost" onclick="closeModal('gradeModal')">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="gradeBtn">
+            <span id="grade-spinner" class="spinner" style="display:none"></span>
+            Submit Grade
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const API = '';
+let token = '';
+let assignments = [];
+let allSubmissions = [];
+
+// ── Auth guard ──
+(function init() {
+  token = localStorage.getItem('edutoken');
+  const role = localStorage.getItem('edurole');
+  if (!token || role !== 'ROLE_TEACHER') {
+    window.location.href = '/login.html';
+    return;
+  }
+  document.getElementById('userEmail').textContent = localStorage.getItem('eduemail') || 'Teacher';
+  loadAssignments();
+})();
+
+function authHeaders() {
+  return { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' };
+}
+
+// ── Assignments ──
+async function loadAssignments() {
+  const grid = document.getElementById('assignmentGrid');
+  const filter = document.getElementById('filterAssignment');
+  grid.innerHTML = `<div class="empty-state"><div class="spinner icon" style="margin:auto"></div><p>Loading…</p></div>`;
+  try {
+    const res = await fetch(API + '/assignments', { headers: authHeaders() });
+    if (res.status === 401 || res.status === 403) return logout();
+    if (!res.ok) throw new Error('Failed to load assignments');
+    assignments = await res.json();
+    renderAssignments();
+    // populate filter
+    filter.innerHTML = '<option value="">— Filter by Assignment —</option>';
+    assignments.forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a.id;
+      opt.textContent = a.title;
+      filter.appendChild(opt);
+    });
+    document.getElementById('statAssignments').textContent = assignments.length;
+  } catch (err) {
+    grid.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>${err.message}</p></div>`;
+    showToast(err.message, 'error');
+  }
+}
+
+function renderAssignments() {
+  const grid = document.getElementById('assignmentGrid');
+  if (!assignments.length) {
+    grid.innerHTML = `<div class="empty-state"><div class="icon">📋</div><h3>No Assignments</h3><p>Create your first assignment to get started.</p></div>`;
+    return;
+  }
+  grid.innerHTML = assignments.map(a => `
+    <div class="assignment-card" id="acard-${a.id}">
+      <h3>${escHtml(a.title)}</h3>
+      <p>${escHtml(a.description)}</p>
+      <div class="deadline">📅 ${formatDate(a.deadline)}</div>
+      <div class="card-actions">
+        <button class="btn btn-ghost btn-sm" onclick="openEditModal(${a.id})">✏️ Edit</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteAssignment(${a.id})">🗑 Delete</button>
+        <button class="btn btn-success btn-sm" onclick="viewSubmissions(${a.id})">📬 Submissions</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── Create / Edit Modal ──
+function openCreateModal() {
+  document.getElementById('modalTitle').textContent = 'New Assignment';
+  document.getElementById('editId').value = '';
+  document.getElementById('aTitle').value = '';
+  document.getElementById('aDesc').value = '';
+  document.getElementById('aDeadline').value = '';
+  openModal('assignmentModal');
+}
+
+function openEditModal(id) {
+  const a = assignments.find(x => x.id === id);
+  if (!a) return;
+  document.getElementById('modalTitle').textContent = 'Edit Assignment';
+  document.getElementById('editId').value = id;
+  document.getElementById('aTitle').value = a.title;
+  document.getElementById('aDesc').value = a.description;
+  document.getElementById('aDeadline').value = a.deadline;
+  openModal('assignmentModal');
+}
+
+async function handleSaveAssignment(e) {
+  e.preventDefault();
+  const id    = document.getElementById('editId').value;
+  const title = document.getElementById('aTitle').value.trim();
+  const desc  = document.getElementById('aDesc').value.trim();
+  const dead  = document.getElementById('aDeadline').value;
+  const btn   = document.getElementById('saveBtn');
+  const spin  = document.getElementById('save-spinner');
+  btn.disabled = true; spin.style.display='inline-block';
+
+  const body = { title, description: desc, deadline: dead };
+
+  try {
+    let res;
+    if (id) {
+      res = await fetch(API + `/assignments/${id}`, {
+        method: 'PUT', headers: authHeaders(), body: JSON.stringify(body)
+      });
+    } else {
+      res = await fetch(API + '/assignments', {
+        method: 'POST', headers: authHeaders(), body: JSON.stringify(body)
+      });
+    }
+    if (!res.ok) throw new Error('Could not save assignment');
+    showToast(id ? 'Assignment updated!' : 'Assignment created!', 'success');
+    closeModal('assignmentModal');
+    loadAssignments();
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false; spin.style.display='none';
+  }
+}
+
+async function deleteAssignment(id) {
+  if (!confirm('Delete this assignment? This cannot be undone.')) return;
+  try {
+    const res = await fetch(API + `/assignments/${id}`, { method: 'DELETE', headers: authHeaders() });
+    if (!res.ok) throw new Error('Delete failed');
+    showToast('Assignment deleted.', 'success');
+    loadAssignments();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+// ── Submissions ──
+function viewSubmissions(id) {
+  document.getElementById('filterAssignment').value = id;
+  loadSubmissions();
+  document.querySelector('section:last-child').scrollIntoView({ behavior: 'smooth' });
+}
+
+async function loadSubmissions() {
+  const aid = document.getElementById('filterAssignment').value;
+  const tbody = document.getElementById('submissionsBody');
+  if (!aid) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-muted)">Select an assignment to view its submissions</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:30px"><span class="spinner"></span></td></tr>`;
+  try {
+    const res = await fetch(API + `/submissions/assignment/${aid}`, { headers: authHeaders() });
+    if (res.status === 401 || res.status === 403) return logout();
+    if (!res.ok) throw new Error('Failed to load submissions');
+    allSubmissions = await res.json();
+    renderSubmissions();
+    // update stats
+    const graded  = allSubmissions.filter(s => s.marks !== null && s.marks !== undefined).length;
+    const pending  = allSubmissions.length - graded;
+    document.getElementById('statSubmissions').textContent = allSubmissions.length;
+    document.getElementById('statGraded').textContent = graded;
+    document.getElementById('statPending').textContent = pending;
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--danger);padding:30px">${err.message}</td></tr>`;
+    showToast(err.message, 'error');
+  }
+}
+
+function renderSubmissions() {
+  const tbody = document.getElementById('submissionsBody');
+  if (!allSubmissions.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:40px;color:var(--text-muted)">No submissions yet for this assignment.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = allSubmissions.map(s => {
+    const graded = s.marks !== null && s.marks !== undefined;
+    const studentName = s.student ? s.student.name : '—';
+    const studentEmail = s.student ? s.student.email : '';
+    const aTitle = s.assignment ? s.assignment.title : '—';
+    const submittedAt = s.submittedAt ? new Date(s.submittedAt).toLocaleString() : '—';
+    const marksCell = graded
+      ? `<span class="marks-chip">🏆 ${s.marks}/100</span><br/><small style="color:var(--text-muted);font-size:0.75rem">${escHtml(s.feedback||'')}</small>`
+      : `<span class="badge badge-pending">Pending</span>`;
+    return `
+      <tr>
+        <td>
+          <div>${escHtml(studentName)}</div>
+          <div style="font-size:0.75rem;color:var(--text-muted)">${escHtml(studentEmail)}</div>
+        </td>
+        <td>${escHtml(aTitle)}</td>
+        <td style="font-size:0.8rem">${submittedAt}</td>
+        <td><span class="badge ${graded ? 'badge-graded' : 'badge-pending'}">${graded ? '✅ Graded' : '⏳ Pending'}</span></td>
+        <td>${marksCell}</td>
+        <td>
+          ${!graded
+            ? `<button class="btn btn-primary btn-sm" onclick="openGradeModal(${s.id}, '${escAttr(s.content||s.filePath||'')}')">Grade</button>`
+            : `<button class="btn btn-ghost btn-sm" onclick="openGradeModal(${s.id}, '${escAttr(s.content||s.filePath||'')}')">Re-grade</button>`}
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+// ── Grade Modal ──
+function openGradeModal(subId, content) {
+  document.getElementById('gradeSubId').value = subId;
+  document.getElementById('gradeContent').textContent = content || '(no text content – file submission)';
+  document.getElementById('gMarks').value = '';
+  document.getElementById('gFeedback').value = '';
+  openModal('gradeModal');
+}
+
+async function handleGrade(e) {
+  e.preventDefault();
+  const id       = document.getElementById('gradeSubId').value;
+  const marks    = parseInt(document.getElementById('gMarks').value);
+  const feedback = document.getElementById('gFeedback').value.trim();
+  const btn  = document.getElementById('gradeBtn');
+  const spin = document.getElementById('grade-spinner');
+  btn.disabled = true; spin.style.display='inline-block';
+
+  try {
+    const res = await fetch(API + `/submissions/${id}/evaluate`, {
+      method: 'PUT',
+      headers: authHeaders(),
+      body: JSON.stringify({ marks, feedback })
+    });
+    if (!res.ok) throw new Error('Grading failed');
+    showToast('Submission graded successfully!', 'success');
+    closeModal('gradeModal');
+    loadSubmissions();
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false; spin.style.display='none';
+  }
+}
+
+// ── Utils ──
+function openModal(id)  { document.getElementById(id).classList.add('open');    }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+document.querySelectorAll('.modal-backdrop').forEach(m =>
+  m.addEventListener('click', e => { if (e.target === m) m.classList.remove('open'); })
+);
+
+function logout() {
+  localStorage.clear();
+  window.location.href = '/login.html';
+}
+
+function showToast(msg, type='info') {
+  const c = document.getElementById('toastContainer');
+  const t = document.createElement('div');
+  t.className = `toast toast-${type}`;
+  t.textContent = msg;
+  c.appendChild(t);
+  setTimeout(() => t.remove(), 4500);
+}
+
+function formatDate(d) {
+  if (!d) return '—';
+  return new Date(d).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' });
+}
+
+function escHtml(str) {
+  return String(str||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function escAttr(str) {
+  return String(str||'').replace(/'/g,"\\'").replace(/\n/g,' ');
+}
+</script>
+</body>
+</html>

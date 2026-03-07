@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EduPortal – Sign In</title>
+  <meta name="description" content="EduPortal – Assignment Management System. Sign in to access your dashboard." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="page-wrapper">
+
+  <!-- Background orbs -->
+  <div aria-hidden="true"></div>
+
+  <div class="auth-page">
+    <div class="auth-card">
+
+      <!-- Logo -->
+      <div class="auth-logo">
+        <h1>📚 EduPortal</h1>
+        <p>Assignment Management System</p>
+      </div>
+
+      <!-- Tab switcher -->
+      <div class="tab-switcher" role="tablist">
+        <button id="tab-login"    class="active" role="tab" onclick="showTab('login')">Sign In</button>
+        <button id="tab-register" role="tab"              onclick="showTab('register')">Register</button>
+      </div>
+
+      <!-- ── LOGIN FORM ── -->
+      <form id="loginForm" onsubmit="handleLogin(event)">
+        <div class="form-group">
+          <label for="login-email">Email</label>
+          <input id="login-email" type="email" class="form-control" placeholder="you@school.edu" required />
+        </div>
+        <div class="form-group">
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" class="form-control" placeholder="••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="login-btn">
+          <span id="login-spinner" class="spinner" style="display:none"></span>
+          Sign In
+        </button>
+      </form>
+
+      <!-- ── REGISTER FORM ── -->
+      <form id="registerForm" style="display:none" onsubmit="handleRegister(event)">
+        <div class="form-group">
+          <label for="reg-name">Full Name</label>
+          <input id="reg-name" type="text" class="form-control" placeholder="Jane Smith" required />
+        </div>
+        <div class="form-group">
+          <label for="reg-email">Email</label>
+          <input id="reg-email" type="email" class="form-control" placeholder="you@school.edu" required />
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Password</label>
+          <input id="reg-password" type="password" class="form-control" placeholder="Min 6 characters" required minlength="6" />
+        </div>
+        <div class="form-group">
+          <label for="reg-role">I am a…</label>
+          <select id="reg-role" class="form-control" required>
+            <option value="" disabled selected>Choose your role</option>
+            <option value="ROLE_STUDENT">Student</option>
+            <option value="ROLE_TEACHER">Teacher</option>
+          </select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="reg-btn">
+          <span id="reg-spinner" class="spinner" style="display:none"></span>
+          Create Account
+        </button>
+        <div class="divider">already have an account?</div>
+        <button type="button" class="btn btn-ghost btn-full" onclick="showTab('login')">Sign In instead</button>
+      </form>
+
+    </div>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toastContainer"></div>
+</div>
+
+<script>
+  // ── Tab switcher ──
+  function showTab(tab) {
+    const loginForm   = document.getElementById('loginForm');
+    const registerForm= document.getElementById('registerForm');
+    const tabLogin    = document.getElementById('tab-login');
+    const tabRegister = document.getElementById('tab-register');
+
+    if (tab === 'login') {
+      loginForm.style.display   = '';
+      registerForm.style.display= 'none';
+      tabLogin.classList.add('active');
+      tabRegister.classList.remove('active');
+    } else {
+      loginForm.style.display   = 'none';
+      registerForm.style.display= '';
+      tabLogin.classList.remove('active');
+      tabRegister.classList.add('active');
+    }
+  }
+
+  // ── Handle Login ──
+  async function handleLogin(e) {
+    e.preventDefault();
+    const email    = document.getElementById('login-email').value.trim();
+    const password = document.getElementById('login-password').value;
+    const btn      = document.getElementById('login-btn');
+    const spin     = document.getElementById('login-spinner');
+    btn.disabled = true; spin.style.display = 'inline-block';
+
+    try {
+      const res = await fetch('/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await res.json();
+
+      if (!res.ok) throw new Error(data.message || 'Login failed');
+
+      localStorage.setItem('edutoken', data.token);
+      localStorage.setItem('eduemail', email);
+
+      // Role: prefer what was saved at registration, then try JWT payload, then default to student
+      let role = localStorage.getItem('edurole_' + email) || '';
+      if (!role) {
+        try {
+          const payload = JSON.parse(atob(data.token.split('.')[1]));
+          const r = payload.role || payload.authorities || '';
+          if ((typeof r === 'string' && r.includes('TEACHER')) ||
+              (Array.isArray(r) && r.some(x => x.includes('TEACHER')))) {
+            role = 'ROLE_TEACHER';
+          } else {
+            role = 'ROLE_STUDENT';
+          }
+        } catch(_) { role = 'ROLE_STUDENT'; }
+      }
+
+      localStorage.setItem('edurole', role);
+      window.location.href = role === 'ROLE_TEACHER' ? '/teacher.html' : '/student.html';
+    } catch (err) {
+      const msg = err.message === 'Failed to fetch'
+        ? '❌ Cannot reach server. Is Spring Boot running on http://localhost:8080?'
+        : err.message;
+      showToast(msg, 'error');
+    } finally {
+      btn.disabled = false; spin.style.display = 'none';
+    }
+  }
+
+  // ── Handle Register ──
+  async function handleRegister(e) {
+    e.preventDefault();
+    const name     = document.getElementById('reg-name').value.trim();
+    const email    = document.getElementById('reg-email').value.trim();
+    const password = document.getElementById('reg-password').value;
+    const role     = document.getElementById('reg-role').value;
+    const btn  = document.getElementById('reg-btn');
+    const spin = document.getElementById('reg-spinner');
+    btn.disabled = true; spin.style.display='inline-block';
+
+    try {
+      const res = await fetch('/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, password, role })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Registration failed');
+      // Save role keyed by email so login can use it (JWT has no role claim)
+      localStorage.setItem('edurole_' + email, role);
+      showToast('Account created! Please sign in.', 'success');
+      showTab('login');
+      document.getElementById('login-email').value = email;
+    } catch (err) {
+      const msg = err.message === 'Failed to fetch'
+        ? '❌ Cannot reach server. Is Spring Boot running on http://localhost:8080?'
+        : err.message;
+      showToast(msg, 'error');
+    } finally {
+      btn.disabled = false; spin.style.display='none';
+    }
+  }
+
+  // ── Toast ──
+  function showToast(msg, type='info') {
+    const c = document.getElementById('toastContainer');
+    const t = document.createElement('div');
+    t.className = `toast toast-${type}`;
+    t.textContent = msg;
+    c.appendChild(t);
+    setTimeout(() => t.remove(), 4000);
+  }
+
+  // ── If already logged in, redirect ──
+  (function() {
+    const token = localStorage.getItem('edutoken');
+    const role  = localStorage.getItem('edurole');
+    if (token) {
+      window.location.href = role === 'ROLE_TEACHER' ? '/teacher.html' : '/student.html';
+    }
+  })();
+</script>
+</body>
+</html>
