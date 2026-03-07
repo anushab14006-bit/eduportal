@@ -144,6 +144,35 @@
     </div>
   </div>
 
+  <!-- ── AI Chatbot Widget ── -->
+  <button class="chat-fab" onclick="toggleChat()">💬 Ask AI</button>
+  
+  <div class="chat-widget" id="chatWidget" style="display: none;">
+    <div class="chat-header">
+      <div>
+        <h3 style="margin:0;font-size:1rem;">🤖 AI Assistant</h3>
+        <p style="margin:0;font-size:0.75rem;color:var(--text-secondary);opacity:0.8;">Assignment Helper</p>
+      </div>
+      <button class="modal-close" onclick="toggleChat()" style="position:relative;top:auto;right:auto;color:white;">✕</button>
+    </div>
+    
+    <div class="chat-context">
+      <label for="chatAssignmentSelect" style="font-size:0.75rem;color:var(--text-muted);display:block;margin-bottom:4px">Ask about assignment:</label>
+      <select id="chatAssignmentSelect" class="form-control" style="padding:4px 8px;font-size:0.8rem;height:auto;background:rgba(255,255,255,0.1)">
+        <option value="">General Question (No specific assignment)</option>
+      </select>
+    </div>
+
+    <div class="chat-messages" id="chatMessages">
+      <div class="chat-bubble ai">Hi there! 👋 I'm your AI assistant. Select an assignment above and ask me anything about it!</div>
+    </div>
+    
+    <div class="chat-input-area">
+      <input type="text" id="chatInput" placeholder="Type your question..." onkeypress="handleChatKey(event)" />
+      <button class="btn btn-primary" onclick="sendChatMessage()" style="padding:0 12px">➤</button>
+    </div>
+  </div>
+
 </div>
 
 <script>
@@ -214,6 +243,11 @@ function renderAssignments() {
       </div>
     </div>`;
   }).join('');
+  
+  // Populate chat dropdown
+  const chatSelect = document.getElementById('chatAssignmentSelect');
+  chatSelect.innerHTML = '<option value="">General Question (No specific assignment)</option>' + 
+    assignments.map(a => `<option value="${a.id}">${escHtml(a.title)}</option>`).join('');
 }
 
 // ── My Submissions ──
@@ -358,6 +392,70 @@ function escHtml(str) {
 
 function escAttr(str) {
   return String(str || '').replace(/'/g, "\\'").replace(/\n/g, ' ');
+}
+
+// ── AI Chatbot Logic ──
+function toggleChat() {
+  const w = document.getElementById('chatWidget');
+  w.style.display = w.style.display === 'none' ? 'flex' : 'none';
+}
+
+function handleChatKey(e) {
+  if (e.key === 'Enter') sendChatMessage();
+}
+
+async function sendChatMessage() {
+  const input = document.getElementById('chatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  
+  const assignId = document.getElementById('chatAssignmentSelect').value;
+  
+  appendMessage(text, 'user');
+  input.value = '';
+  
+  const loadingId = appendMessage('<span class="spinner icon" style="width:16px;height:16px;border-width:2px;display:inline-block"></span> Thinking...', 'ai', true);
+  
+  try {
+    const res = await fetch(API + '/api/chat', {
+      method: 'POST',
+      headers: authHeaders(),
+      body: JSON.stringify({ question: text, assignmentId: assignId || null })
+    });
+    
+    if (res.status === 401 || res.status === 403) return logout();
+    if (!res.ok) throw new Error('AI failed to respond');
+    
+    const data = await res.json();
+    document.getElementById(loadingId).outerHTML = `<div class="chat-bubble ai">${formatChatText(data.answer)}</div>`;
+    scrollToBottom();
+  } catch(err) {
+    document.getElementById(loadingId).outerHTML = `<div class="chat-bubble ai error">❌ ${err.message}</div>`;
+    scrollToBottom();
+  }
+}
+
+function appendMessage(html, type, returnId = false) {
+  const id = 'msg-' + Date.now();
+  const div = document.createElement('div');
+  div.className = `chat-bubble ${type}`;
+  div.id = id;
+  div.innerHTML = html;
+  document.getElementById('chatMessages').appendChild(div);
+  scrollToBottom();
+  return returnId ? id : null;
+}
+
+function scrollToBottom() {
+  const m = document.getElementById('chatMessages');
+  m.scrollTop = m.scrollHeight;
+}
+
+function formatChatText(text) {
+  // Simple markdown-to-html for bold and linebreaks
+  return escHtml(text)
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\n/g, '<br>');
 }
 </script>
 </body>
