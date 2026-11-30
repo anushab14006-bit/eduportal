@@ -2,8 +2,3 @@
 *.cmd text eol=crlf
 
 
-### Never commit these ###
-uploads/
-*.pdf
-.env
-application-local.properties
