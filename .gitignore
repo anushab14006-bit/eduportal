@@ -39,3 +39,14 @@ data/
 ### Local Environment Variables ###
 .env
 .env.local
+
+
+/mvnw text eol=lf
+*.cmd text eol=crlf
+
+
+### Never commit these ###
+uploads/
+*.pdf
+.env
+application-local.properties
