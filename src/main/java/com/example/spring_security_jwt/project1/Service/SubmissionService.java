@@ -1,50 +1,65 @@
 package com.example.spring_security_jwt.project1.Service;
 
 import com.example.spring_security_jwt.project1.Dto.SubmissionResponseDTO;
+import com.example.spring_security_jwt.project1.Exception.ApiException;
 import com.example.spring_security_jwt.project1.Repository.AssignmentRepository;
 import com.example.spring_security_jwt.project1.Repository.SubmissionRepository;
 import com.example.spring_security_jwt.project1.Repository.UserRepository;
 import com.example.spring_security_jwt.project1.entity.Assignment;
 import com.example.spring_security_jwt.project1.entity.Submission;
 import com.example.spring_security_jwt.project1.entity.User;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
-import java.security.Principal;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class SubmissionService {
 
-    @Autowired
-    private SubmissionRepository submissionRepository;
+    private static final int MAX_TEXT_LENGTH = 5000;
+    private static final byte[] PDF_MAGIC = "%PDF-".getBytes(StandardCharsets.US_ASCII);
 
-    @Autowired
-    private AssignmentRepository assignmentRepository;
+    private final SubmissionRepository submissionRepository;
+    private final AssignmentRepository assignmentRepository;
+    private final UserRepository userRepository;
+    private final String uploadDir;
 
-    @Autowired
-    private UserRepository userRepository;
+    public SubmissionService(SubmissionRepository submissionRepository,
+                             AssignmentRepository assignmentRepository,
+                             UserRepository userRepository,
+                             @Value("${app.upload-dir:uploads}") String uploadDir) {
+        this.submissionRepository = submissionRepository;
+        this.assignmentRepository = assignmentRepository;
+        this.userRepository = userRepository;
+        this.uploadDir = uploadDir;
+    }
 
-    // Student submits assignment
-    public Submission submitAssignment(Long assignmentId, String content, Principal principal) {
+    // ---------- Student: text submission ----------
+    public Submission submitAssignment(Long assignmentId, String content, String email) {
 
-        String email = principal.getName();
-
-        User student = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        if (student.getRole() != User.Role.ROLE_STUDENT) {
-            throw new RuntimeException("Only students can submit assignments");
+        if (content == null || content.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Answer cannot be empty");
+        }
+        if (content.length() > MAX_TEXT_LENGTH) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Answer is too long (max " + MAX_TEXT_LENGTH + " characters)");
         }
 
-        Assignment assignment = assignmentRepository.findById(assignmentId)
-                .orElseThrow(() -> new RuntimeException("Assignment not found"));
-
-
-        if (submissionRepository.existsByAssignmentAndStudent(assignment, student)) {
-            throw new RuntimeException("You have already submitted this assignment");
-        }
+        User student = getStudent(email);
+        Assignment assignment = getAssignment(assignmentId);
+        ensureNotAlreadySubmitted(assignment, student);
 
         Submission submission = new Submission();
         submission.setAssignment(assignment);
@@ -52,56 +67,137 @@ public class SubmissionService {
         submission.setContent(content);
         submission.setSubmittedAt(LocalDateTime.now());
 
-        return submissionRepository.save(submission);
+        return saveHandlingDuplicate(submission);
     }
 
-    // Teacher views submissions for assignment
-    public List<Submission> getSubmissionsByAssignment(Long assignmentId) {
-        return submissionRepository.findByAssignmentId(assignmentId);
-    }
-    //feedback
-    public Submission evaluateSubmission(Long submissionId,
-                                         Integer marks,
-                                         String feedback,
-                                         Principal principal) {
+    // ---------- Student: PDF submission ----------
+    public void submitPdf(Long assignmentId, MultipartFile file, String email) {
 
-       String email = principal.getName();
-        //String email = ((User) principal).getEmail(); // new
-
-        User teacher = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
-
-        if (teacher.getRole() != User.Role.ROLE_TEACHER) {
-            throw new RuntimeException("Only teachers can evaluate");
+        if (file == null || file.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Please attach a PDF file");
         }
 
+        // Do not trust the Content-Type header (the client controls it): check the real file signature.
+        validatePdfContent(file);
+
+        User student = getStudent(email);
+        Assignment assignment = getAssignment(assignmentId);
+        ensureNotAlreadySubmitted(assignment, student);
+
+        // The file name is generated by the server. The user-supplied file name is never used,
+        // which prevents path traversal such as "../../something".
+        Path dir = Paths.get(uploadDir);
+        Path target = dir.resolve(UUID.randomUUID() + ".pdf");
+
+        try {
+            Files.createDirectories(dir);
+            try (InputStream in = file.getInputStream()) {
+                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not store the file");
+        }
+
+        Submission submission = new Submission();
+        submission.setAssignment(assignment);
+        submission.setStudent(student);
+        submission.setFilePath(target.toString());
+        submission.setSubmittedAt(LocalDateTime.now());
+
+        try {
+            saveHandlingDuplicate(submission);
+        } catch (RuntimeException e) {
+            try {
+                Files.deleteIfExists(target); // do not leave an orphan file behind
+            } catch (IOException ignored) {
+                // nothing more we can do
+            }
+            throw e;
+        }
+    }
+
+    // ---------- Teacher: view submissions of own assignment ----------
+    public List<Submission> getSubmissionsByAssignment(Long assignmentId, String email) {
+        Assignment assignment = getAssignment(assignmentId);
+        ensureTeacherOwns(assignment, email);
+        return submissionRepository.findByAssignmentId(assignmentId);
+    }
+
+    // ---------- Teacher: grade a submission of own assignment ----------
+    public Submission evaluateSubmission(Long submissionId, Integer marks, String feedback, String email) {
+
         Submission submission = submissionRepository.findById(submissionId)
-                .orElseThrow(() -> new RuntimeException("Submission not found"));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Submission not found"));
+
+        // A teacher can only grade submissions that belong to their own assignments.
+        ensureTeacherOwns(submission.getAssignment(), email);
 
         submission.setMarks(marks);
         submission.setFeedback(feedback);
-
         return submissionRepository.save(submission);
     }
-    public List<SubmissionResponseDTO> getSubmissionsByStudent(Principal principal) {
-        String email = principal.getName();
 
-        User student = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+    // ---------- Student: view own submissions ----------
+    public List<SubmissionResponseDTO> getSubmissionsByStudent(String email) {
 
-        if (student.getRole() != User.Role.ROLE_STUDENT) {
-            throw new RuntimeException("Only students can view their submissions");
+        User student = getStudent(email);
+
+        return submissionRepository.findByStudentId(student.getId()).stream()
+                .map(sub -> new SubmissionResponseDTO(
+                        sub.getId(),
+                        sub.getAssignment().getTitle(),
+                        sub.getMarks(),
+                        sub.getFeedback(),
+                        sub.getSubmittedAt()))
+                .toList();
+    }
+
+    // ---------- helpers ----------
+    private User getStudent(String email) {
+        User user = userRepository.findByEmail(email)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+        if (user.getRole() != User.Role.ROLE_STUDENT) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only students can do this");
         }
+        return user;
+    }
 
-        List<Submission> submissions = submissionRepository.findByStudentId(student.getId());
+    private Assignment getAssignment(Long id) {
+        return assignmentRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Assignment not found"));
+    }
 
-        // Convert to DTO
-        return submissions.stream().map(sub -> new SubmissionResponseDTO(
-                sub.getId(),
-                sub.getAssignment().getTitle(),
-                sub.getMarks(),
-                sub.getFeedback(),
-                sub.getSubmittedAt()
-        )).toList();
+    private void ensureNotAlreadySubmitted(Assignment assignment, User student) {
+        if (submissionRepository.existsByAssignmentAndStudent(assignment, student)) {
+            throw new ApiException(HttpStatus.CONFLICT, "You have already submitted this assignment");
+        }
+    }
+
+    private void ensureTeacherOwns(Assignment assignment, String email) {
+        if (assignment == null || assignment.getTeacher() == null
+                || !assignment.getTeacher().getEmail().equals(email)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "This assignment does not belong to you");
+        }
+    }
+
+    private Submission saveHandlingDuplicate(Submission submission) {
+        try {
+            return submissionRepository.save(submission);
+        } catch (DataIntegrityViolationException e) {
+            // Two simultaneous requests: the DB unique constraint rejects the second one.
+            throw new ApiException(HttpStatus.CONFLICT, "You have already submitted this assignment");
+        }
+    }
+
+    private void validatePdfContent(MultipartFile file) {
+        byte[] head = new byte[PDF_MAGIC.length];
+        try (InputStream in = file.getInputStream()) {
+            int read = in.readNBytes(head, 0, head.length);
+            if (read < PDF_MAGIC.length || !Arrays.equals(head, PDF_MAGIC)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Only valid PDF files are allowed");
+            }
+        } catch (IOException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Could not read the uploaded file");
+        }
     }
 }

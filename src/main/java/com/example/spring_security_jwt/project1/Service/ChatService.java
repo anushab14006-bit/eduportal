@@ -19,13 +19,15 @@ import java.util.Map;
 @Service
 public class ChatService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ChatService.class);
+
     @Autowired
     private AssignmentRepository assignmentRepository;
 
     @Value("${gemini.api.key:YOUR_GEMINI_API_KEY}")
     private String geminiApiKey;
 
-    private final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent?key=";
+    private final String GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
 
     public String getAnswerFromAI(String question, Long assignmentId) {
         String prompt = "You are an AI teaching assistant. Be specifically helpful but do not give the direct answer to homework questions, rather guide the student.\n\n";
@@ -49,6 +51,7 @@ public class ChatService {
             RestTemplate restTemplate = new RestTemplate();
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("x-goog-api-key", geminiApiKey); // header, so the key never appears in URLs or logs
 
             // Construct Gemini Payload
             Map<String, Object> requestBody = new HashMap<>();
@@ -62,7 +65,7 @@ public class ChatService {
             String jsonBody = mapper.writeValueAsString(requestBody);
 
             HttpEntity<String> request = new HttpEntity<>(jsonBody, headers);
-            ResponseEntity<Map> response = restTemplate.postForEntity(GEMINI_URL + geminiApiKey, request, Map.class);
+            ResponseEntity<Map> response = restTemplate.postForEntity(GEMINI_URL, request, Map.class);
 
             // Parse response
             Map<String, Object> body = response.getBody();
@@ -79,7 +82,8 @@ public class ChatService {
             return "Sorry, I couldn't generate an answer right now.";
 
         } catch (Exception e) {
-            return "Error contacting AI Assistant: " + e.getMessage();
+            log.error("Gemini request failed: {}", e.getClass().getSimpleName());
+            return "Sorry, the AI assistant is unavailable right now. Please try again later.";
         }
     }
 }

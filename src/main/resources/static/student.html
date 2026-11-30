@@ -348,7 +348,11 @@ async function handleTextSubmit(e) {
     }
 
     const text = await res.text();
-    if (!res.ok) throw new Error(text || 'Submission failed');
+    if (!res.ok) {
+      let msg = text;
+      try { msg = JSON.parse(text).message || text; } catch (_) {}
+      throw new Error(msg || 'Submission failed');
+    }
     showToast('Submission successful! 🎉', 'success');
     closeModal('textSubmitModal');
     loadAll();

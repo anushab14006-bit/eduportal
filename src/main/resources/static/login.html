@@ -60,11 +60,15 @@
         </div>
         <div class="form-group">
           <label for="reg-role">I am a…</label>
-          <select id="reg-role" class="form-control" required>
+          <select id="reg-role" class="form-control" required onchange="toggleInvite()">
             <option value="" disabled selected>Choose your role</option>
             <option value="ROLE_STUDENT">Student</option>
             <option value="ROLE_TEACHER">Teacher</option>
           </select>
+        </div>
+        <div class="form-group" id="invite-group" style="display:none">
+          <label for="reg-invite">Teacher invite code</label>
+          <input id="reg-invite" type="password" class="form-control" placeholder="Ask your administrator" />
         </div>
         <button type="submit" class="btn btn-primary btn-full" id="reg-btn">
           <span id="reg-spinner" class="spinner" style="display:none"></span>
@@ -102,6 +106,11 @@
     }
   }
 
+  function toggleInvite() {
+    const isTeacher = document.getElementById('reg-role').value === 'ROLE_TEACHER';
+    document.getElementById('invite-group').style.display = isTeacher ? '' : 'none';
+  }
+
   // ── Handle Login ──
   async function handleLogin(e) {
     e.preventDefault();
@@ -124,21 +133,8 @@
       localStorage.setItem('edutoken', data.token);
       localStorage.setItem('eduemail', email);
 
-      // Role: prefer what was saved at registration, then try JWT payload, then default to student
-      let role = localStorage.getItem('edurole_' + email) || '';
-      if (!role) {
-        try {
-          const payload = JSON.parse(atob(data.token.split('.')[1]));
-          const r = payload.role || payload.authorities || '';
-          if ((typeof r === 'string' && r.includes('TEACHER')) ||
-              (Array.isArray(r) && r.some(x => x.includes('TEACHER')))) {
-            role = 'ROLE_TEACHER';
-          } else {
-            role = 'ROLE_STUDENT';
-          }
-        } catch(_) { role = 'ROLE_STUDENT'; }
-      }
-
+      // The server returns the role with the token
+      const role = data.role || 'ROLE_STUDENT';
       localStorage.setItem('edurole', role);
       window.location.href = role === 'ROLE_TEACHER' ? '/teacher.html' : '/student.html';
     } catch (err) {
@@ -158,6 +154,7 @@
     const email    = document.getElementById('reg-email').value.trim();
     const password = document.getElementById('reg-password').value;
     const role     = document.getElementById('reg-role').value;
+    const inviteCode = document.getElementById('reg-invite').value.trim();
     const btn  = document.getElementById('reg-btn');
     const spin = document.getElementById('reg-spinner');
     btn.disabled = true; spin.style.display='inline-block';
@@ -166,12 +163,10 @@
       const res = await fetch('/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, email, password, role })
+        body: JSON.stringify({ name, email, password, role, inviteCode })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || 'Registration failed');
-      // Save role keyed by email so login can use it (JWT has no role claim)
-      localStorage.setItem('edurole_' + email, role);
       showToast('Account created! Please sign in.', 'success');
       showTab('login');
       document.getElementById('login-email').value = email;

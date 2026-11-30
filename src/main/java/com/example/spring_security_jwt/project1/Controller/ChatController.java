@@ -10,7 +10,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/chat")
-@CrossOrigin(origins = "*")
 public class ChatController {
 
     @Autowired
@@ -19,7 +18,16 @@ public class ChatController {
     @PostMapping
     @PreAuthorize("hasRole('STUDENT')")
     public ResponseEntity<Map<String, String>> chatWithAI(@RequestBody Map<String, Object> request) {
-        String question = (String) request.get("question");
+        Object rawQuestion = request.get("question");
+        if (!(rawQuestion instanceof String) || ((String) rawQuestion).isBlank()) {
+            throw new com.example.spring_security_jwt.project1.Exception.ApiException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Question cannot be empty");
+        }
+        String question = (String) rawQuestion;
+        if (question.length() > 1000) {
+            throw new com.example.spring_security_jwt.project1.Exception.ApiException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST, "Question is too long (max 1000 characters)");
+        }
         Long assignmentId = null;
 
         if (request.get("assignmentId") != null && !request.get("assignmentId").toString().isEmpty()) {

@@ -1,92 +1,80 @@
 package com.example.spring_security_jwt.project1.Service;
 
-
-
 import com.example.spring_security_jwt.project1.Dto.AssignmentRequestDTO;
+import com.example.spring_security_jwt.project1.Exception.ApiException;
 import com.example.spring_security_jwt.project1.Repository.AssignmentRepository;
 import com.example.spring_security_jwt.project1.Repository.UserRepository;
 import com.example.spring_security_jwt.project1.entity.Assignment;
 import com.example.spring_security_jwt.project1.entity.User;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import java.security.Principal;
 import java.util.List;
 
 @Service
 public class AssignmentService {
 
-    @Autowired
-    private AssignmentRepository assignmentRepository;
+    private final AssignmentRepository assignmentRepository;
+    private final UserRepository userRepository;
 
-    @Autowired
-    private UserRepository userRepository;
+    public AssignmentService(AssignmentRepository assignmentRepository, UserRepository userRepository) {
+        this.assignmentRepository = assignmentRepository;
+        this.userRepository = userRepository;
+    }
 
-    // CREATE ASSIGNMENT (Only Teacher)
-    public Assignment createAssignment(Assignment assignment, Principal principal) {
-
-        // get logged in user email from token
-        String email = principal.getName();
+    // Create assignment (teacher only; the controller also enforces the role)
+    public Assignment createAssignment(AssignmentRequestDTO request, String email) {
 
         User teacher = userRepository.findByEmail(email)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
 
         if (teacher.getRole() != User.Role.ROLE_TEACHER) {
-            throw new RuntimeException("Only teachers can create assignments");
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only teachers can create assignments");
         }
 
+        // Fields are copied one by one from the DTO, so a client cannot set id/teacher directly.
+        Assignment assignment = new Assignment();
+        assignment.setTitle(request.getTitle().trim());
+        assignment.setDescription(request.getDescription());
+        assignment.setDeadline(request.getDeadline());
         assignment.setTeacher(teacher);
 
         return assignmentRepository.save(assignment);
     }
 
-    // VIEW ALL ASSIGNMENTS
     public List<Assignment> getAllAssignments() {
         return assignmentRepository.findAll();
     }
 
-    //Pagination
     public Page<Assignment> getAllAssignments(int page, int size) {
         return assignmentRepository.findAll(PageRequest.of(page, size));
     }
-    //updateAssigment
-    public Assignment updateAssignment(Long id, AssignmentRequestDTO request, Principal principal) {
 
-        // 1. Fetch assignment from DB
-        Assignment assignment = assignmentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Assignment not found"));
+    public Assignment updateAssignment(Long id, AssignmentRequestDTO request, String email) {
 
-        // 2. Ownership validation
-        if (!assignment.getTeacher().getEmail().equals(principal.getName())) {
-            throw new RuntimeException("You are not allowed to update this assignment");
-        }
+        Assignment assignment = getOwnedAssignment(id, email, "update");
 
-        // 3. Update fields
-        assignment.setTitle(request.getTitle());
+        assignment.setTitle(request.getTitle().trim());
         assignment.setDescription(request.getDescription());
         assignment.setDeadline(request.getDeadline());
 
-        // 4. Save back
         return assignmentRepository.save(assignment);
     }
-    //delete
 
-    public void deleteAssignment(Long id, Principal principal) {
-
-        // 1. Fetch assignment from DB
-        Assignment assignment = assignmentRepository.findById(id)
-                .orElseThrow(() -> new RuntimeException("Assignment not found"));
-
-        // 2. Ownership validation
-        if (!assignment.getTeacher().getEmail().equals(principal.getName())) {
-            throw new RuntimeException("You are not allowed to delete this assignment");
-        }
-
-        // 3. Delete
+    public void deleteAssignment(Long id, String email) {
+        Assignment assignment = getOwnedAssignment(id, email, "delete");
         assignmentRepository.delete(assignment);
     }
 
+    private Assignment getOwnedAssignment(Long id, String email, String action) {
+        Assignment assignment = assignmentRepository.findById(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Assignment not found"));
 
+        if (assignment.getTeacher() == null || !assignment.getTeacher().getEmail().equals(email)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "You are not allowed to " + action + " this assignment");
+        }
+        return assignment;
+    }
 }

@@ -1,7 +1,8 @@
 package com.example.spring_security_jwt.project1.Dto;
 
-import lombok.Data;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import lombok.Data;
 
 @Data
 public class PaginationRequestDTO {
@@ -10,5 +11,6 @@ public class PaginationRequestDTO {
     private int page;
 
     @Min(1)
+    @Max(100)
     private int size;
 }
